@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=6.0, user-scalable=no" />
+  <title>I Love You Portrait</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      touch-action: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #langTag {
+      position: fixed; z-index: 20; pointer-events: none;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.88); border: 1px solid rgba(255, 255, 255, 0.45);
+      color: #fff; font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
+      white-space: nowrap; opacity: 0; transform: translate(-50%, -150%);
+      transition: opacity 0.12s ease;
+    }
+    #fallback {
+      position: fixed; inset: 0; display: none; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px;
+      padding: 24px; text-align: center; color: #fff; background: #000; z-index: 30;
+    }
+    #fallback button, #fallback label {
+      cursor: pointer; padding: 10px 16px; border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.35); background: #161616; color: #fff; font-size: 13px;
+    }
+    #fallback input { display: none; }
+  </style>
+</head>
+<body>
+  <div id="langTag"></div>
+  <canvas id="canvas"></canvas>
+  <div id="fallback">
+    <p id="statusMsg">Couldn't load the portrait image (the link may have expired or been blocked).</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+      <button id="retryBtn" type="button">Retry Link</button>
+      <label for="filePick">Choose Photo From Device</label>
+      <input id="filePick" type="file" accept="image/*" />
+    </div>
+  </div>
+
+  <script>
+    const DISCORD_IMAGE_URL = "https://cdn.discordapp.com/attachments/1421116169942859869/1584278976765890731/IMG_20261221_000816.jpg?ex=6b297246&is=6b2820c6&hm=0218c455b7c28a2d252a17228ac62bf8861af10be33963ba4794e2c45f6961d5&";
+
+    const PHRASES = [
+      { lang: "ENGLISH", text: "I love you" }, { lang: "HINDI", text: "मैं तुमसे प्यार करता हूँ" },
+      { lang: "GUJARATI", text: "હું તને પ્રેમ કરું છું" }, { lang: "BENGALI", text: "আমি তোমাকে ভালোবাসি" },
+      { lang: "TAMIL", text: "நான் உன்னை காதலிக்கிறேன்" }, { lang: "TELUGU", text: "నేను నిన్ను ప్రేమిస్తున్నాను" },
+      { lang: "KANNADA", text: "ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ" }, { lang: "MALAYALAM", text: "ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു" },
+      { lang: "MARATHI", text: "मी तुझ्यावर प्रेम करतो" }, { lang: "PUNJABI", text: "ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ" },
+      { lang: "URDU", text: "میں تم سے پیار کرتا ہوں" }, { lang: "FRENCH", text: "Je t'aime" },
+      { lang: "SPANISH", text: "Te quiero" }, { lang: "ITALIAN", text: "Ti amo" },
+      { lang: "GERMAN", text: "Ich liebe dich" }, { lang: "PORTUGUESE", text: "Eu te amo" },
+      { lang: "RUSSIAN", text: "Я тебя люблю" }, { lang: "JAPANESE", text: "愛してる" },
+      { lang: "KOREAN", text: "사랑해" }, { lang: "CHINESE", text: "我爱你" },
+      { lang: "ARABIC", text: "أحبك" }, { lang: "PERSIAN", text: "دوستت دارم" },
+      { lang: "TURKISH", text: "Seni seviyorum" }, { lang: "GREEK", text: "Σ' αγαπώ" },
+      { lang: "THAI", text: "ฉันรักคุณ" }, { lang: "VIETNAMESE", text: "Anh yêu em" },
+      { lang: "INDONESIAN", text: "Aku cinta kamu" }, { lang: "SWAHILI", text: "Nakupenda" },
+      { lang: "SWEDISH", text: "Jag älskar dig" }, { lang: "DUTCH", text: "Ik hou van jou" },
+      { lang: "POLISH", text: "Kocham cię" }, { lang: "LATIN", text: "Te amo" }
+    ];
+    const COLORS = ["#ff6b6b", "#ffa94d", "#ffe066", "#69db7c", "#4dabf7", "#da77f2", "#f783ac", "#38d9a9"];
+
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const langTag = document.getElementById("langTag");
+    const fallback = document.getElementById("fallback");
+    const retryBtn = document.getElementById("retryBtn");
+    const filePick = document.getElementById("filePick");
+
+    const bwCanvas = document.createElement("canvas"), bwCtx = bwCanvas.getContext("2d");
+    const textMask = document.createElement("canvas"), maskCtx = textMask.getContext("2d");
+    const colorOverlay = document.createElement("canvas"), colorCtx = colorOverlay.getContext("2d");
+
+    let W = 0, H = 0, DPR = 1, img = new Image(), ready = false;
+    let imgW = 0, imgH = 0, offX = 0, offY = 0;
+    let cam = { x: 0, y: 0, zoom: 1 }, target = { x: 0, y: 0, zoom: 1 };
+    let holding = false, pinching = false, pinchStartDist = 0, pinchStartZoom = 1;
+
+    function buildLayers() {
+      fallback.style.display = "none";
+      DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+
+      const ir = img.naturalWidth / img.naturalHeight, vr = W / H;
+      if (ir > vr) { imgH = H; imgW = Math.round(H * ir); } else { imgW = W; imgH = Math.round(W / ir); }
+      offX = Math.round((W - imgW) * 0.5); offY = Math.round((H - imgH) * 0.5);
+
+      const bufScale = 2, bwW = Math.round(W * bufScale), bwH = Math.round(H * bufScale);
+      bwCanvas.width = bwW; bwCanvas.height = bwH;
+      bwCtx.fillStyle = "#000"; bwCtx.fillRect(0, 0, bwW, bwH);
+      bwCtx.filter = "grayscale(100%) contrast(1.8) brightness(1.18)";
+      bwCtx.drawImage(img, offX * bufScale, offY * bufScale, imgW * bufScale, imgH * bufScale);
+      bwCtx.filter = "none";
+
+      textMask.width = bwW; textMask.height = bwH; maskCtx.clearRect(0, 0, bwW, bwH);
+      colorOverlay.width = bwW; colorOverlay.height = bwH; colorCtx.clearRect(0, 0, bwW, bwH);
+
+      const fontSize = Math.max(7, Math.round(bwW / 105)), lineH = fontSize * 1.12;
+      maskCtx.font = `700 ${fontSize}px ui-monospace, Menlo, Consolas, monospace`; maskCtx.textBaseline = "top"; maskCtx.fillStyle = "#fff";
+      colorCtx.font = `700 ${fontSize}px ui-monospace, Menlo, Consolas, monospace`; colorCtx.textBaseline = "top";
+
+      let idx = 0;
+      for (let y = 0; y < bwH; y += lineH) {
+        let x = 0;
+        while (x < bwW) {
+          const p = PHRASES[idx % PHRASES.length], txt = p.text + " ", w = maskCtx.measureText(txt).width;
+          maskCtx.fillText(txt, x, y);
+          colorCtx.fillStyle = COLORS[idx % COLORS.length];
+          colorCtx.fillText(txt, x, y);
+          x += w; idx++;
+        }
+      }
+
+      bwCtx.globalCompositeOperation = "destination-in";
+      bwCtx.drawImage(textMask, 0, 0);
+      bwCtx.globalCompositeOperation = "source-over";
+
+      const under = document.createElement("canvas"); under.width = bwW; under.height = bwH;
+      const uCtx = under.getContext("2d");
+      uCtx.fillStyle = "#000"; uCtx.fillRect(0, 0, bwW, bwH);
+      uCtx.globalAlpha = 0.28; uCtx.filter = "grayscale(100%) contrast(1.5)";
+      uCtx.drawImage(img, offX * bufScale, offY * bufScale, imgW * bufScale, imgH * bufScale);
+      uCtx.filter = "none"; uCtx.globalAlpha = 1; uCtx.drawImage(bwCanvas, 0, 0);
+      bwCtx.clearRect(0, 0, bwW, bwH); bwCtx.drawImage(under, 0, 0);
+
+      cam = { x: W * 0.5, y: H * 0.5, zoom: 1 };
+      target = { x: W * 0.5, y: H * 0.5, zoom: 1 };
+      ready = true;
+    }
+
+    function render() {
+      const ease = holding ? 0.14 : 0.10;
+      cam.zoom += (target.zoom - cam.zoom) * ease;
+      cam.x += (target.x - cam.x) * ease;
+      cam.y += (target.y - cam.y) * ease;
+
+      ctx.save(); ctx.scale(DPR, DPR); ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+      if (ready) {
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.5); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y);
+        ctx.drawImage(bwCanvas, 0, 0, W, H);
+        if (holding || cam.zoom > 1.55) {
+          const radius = 115 / Math.max(cam.zoom * 0.55, 0.7);
+          ctx.save(); ctx.beginPath(); ctx.arc(target.x, target.y, radius, 0, Math.PI * 2); ctx.clip();
+          ctx.globalAlpha = Math.min(1, (cam.zoom - 1.0) / 1.3);
+          ctx.drawImage(colorOverlay, 0, 0, W, H);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    function showLangAt(x, y) {
+      const i = Math.abs(Math.floor((x * 3 + y * 5) / 18)) % PHRASES.length;
+      const p = PHRASES[i];
+      langTag.textContent = p.lang + " · " + p.text;
+      langTag.style.borderColor = COLORS[i % COLORS.length];
+      langTag.style.color = COLORS[i % COLORS.length];
+      langTag.style.left = Math.min(W - 80, Math.max(80, x)) + "px";
+      langTag.style.top = Math.max(60, y) + "px";
+      langTag.style.opacity = "1";
+    }
+
+    function startHold(x, y) {
+      holding = true;
+      const wx = (x - W * 0.5) / cam.zoom + cam.x;
+      const wy = (y - H * 0.5) / cam.zoom + cam.y;
+      target = { x: wx, y: wy, zoom: 3.8 };
+      showLangAt(x, y);
+    }
+    function endHold() { holding = false; target = { x: W * 0.5, y: H * 0.5, zoom: 1 }; langTag.style.opacity = "0"; }
+
+    canvas.addEventListener("pointerdown", e => { if (e.pointerType !== "touch") startHold(e.clientX, e.clientY); });
+    window.addEventListener("pointermove", e => { if (holding && e.pointerType !== "touch") showLangAt(e.clientX, e.clientY); });
+    window.addEventListener("pointerup", e => { if (e.pointerType !== "touch") endHold(); });
+
+    canvas.addEventListener("wheel", e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      target.zoom = Math.max(1, Math.min(5.5, target.zoom * factor));
+      if (target.zoom <= 1.05) { target.x = W * 0.5; target.y = H * 0.5; }
+    }, { passive: false });
+
+    canvas.addEventListener("touchstart", e => {
+      if (e.touches.length === 1) { pinching = false; startHold(e.touches[0].clientX, e.touches[0].clientY); }
+      else if (e.touches.length >= 2) {
+        holding = false; pinching = true; langTag.style.opacity = "0";
+        pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        pinchStartZoom = cam.zoom;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("touchmove", e => {
+      if (e.touches.length === 1 && holding && !pinching) {
+        const t = e.touches[0];
+        target.x = (t.clientX - W * 0.5) / cam.zoom + cam.x;
+        target.y = (t.clientY - H * 0.5) / cam.zoom + cam.y;
+        showLangAt(t.clientX, t.clientY);
+      } else if (e.touches.length >= 2 && pinchStartDist > 0) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        const z = Math.max(1, Math.min(5.5, pinchStartZoom * (d / pinchStartDist)));
+        target.zoom = z;
+        if (z <= 1.05) { target.x = W * 0.5; target.y = H * 0.5; }
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", e => { if (e.touches.length === 0) { pinching = false; pinchStartDist = 0; endHold(); } });
+    window.addEventListener("resize", () => { if (ready) buildLayers(); });
+
+    function loadUrl(useCors) {
+      const i = new Image();
+      if (useCors) i.crossOrigin = "anonymous";
+      i.onload = () => { img = i; buildLayers(); };
+      i.onerror = () => {
+        if (useCors) loadUrl(false);
+        else fallback.style.display = "flex";
+      };
+      i.src = DISCORD_IMAGE_URL;
+    }
+
+    retryBtn.addEventListener("click", () => loadUrl(true));
+    filePick.addEventListener("change", e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const url = URL.createObjectURL(f);
+      const i = new Image();
+      i.onload = () => { img = i; buildLayers(); URL.revokeObjectURL(url); };
+      i.src = url;
+    });
+
+    loadUrl(true);
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
